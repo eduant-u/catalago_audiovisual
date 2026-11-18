@@ -5,7 +5,15 @@
   "main": "src/server.js",
   "scripts": {
     "dev": "node --watch src/server.js",
-    "start": "node src/server,js"
+    "start": "node src/server.js",
+    "build": "prisma generate",
+    "db:deploy": "node scripts/preparar-banco.js && prisma migrate deploy",
+    "db:seed": "prisma db seed",
+    "start:deploy": "npm run db:deploy && npm run db:seed && npm start",
+    "test": "node --test --test-concurrency=1 tests/api.test.js"
+  },
+  "engines": {
+    "node": ">=24.0.0 <25"
   },
   "keywords": [],
   "author": "",
@@ -23,5 +31,11 @@
   },
   "devDependencies": {
     "prisma": "7.10.0"
+  },
+  "allowScripts": {
+    "@prisma/engines@7.10.0": true,
+    "bcrypt@6.0.0": true,
+    "better-sqlite3@12.11.1": true,
+    "prisma@7.10.0": true
   }
 }

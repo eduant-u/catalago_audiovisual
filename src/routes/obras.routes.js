@@ -1,6 +1,8 @@
 import { Router } from "express";
 
 import * as obrasController from "../controllers/obras.controller.js";
+import * as avaliacoesController from "../controllers/avaliacoes.controller.js";
+import { criarAvaliacaoSchema } from "../schemas/avaliacao.schema.js";
 
 import {
   criarObraSchema,
@@ -15,10 +17,16 @@ import isAdmin from "../middlewares/isAdmin.js";
 
 const router = Router();
 
+// #anotações: qualquer pessoa pode consultar obras e avaliações.
 router.get("/", obrasController.listar);
+
+router.get("/:obraId/avaliacoes", avaliacoesController.listarPorObra);
+// #anotações: o usuário vem do token; obraId vem do endereço da requisição.
+router.post("/:obraId/avaliacoes", autenticar, validar(criarAvaliacaoSchema), avaliacoesController.criar);
 
 router.get("/:id", obrasController.buscar);
 
+// #anotações: para escrever uma obra, primeiro autentica, depois verifica ADMIN e valida.
 router.post(
   "/",
   autenticar,

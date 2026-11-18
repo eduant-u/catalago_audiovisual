@@ -39,6 +39,7 @@ export async function removerObra(id) {
 
   if (!existe) return false;
 
+  // #anotações: remove avaliações e obra juntas; se uma etapa falhar, nenhuma é salva.
   await prisma.$transaction([
     prisma.avaliacao.deleteMany({
       where: { obraId: id },
