@@ -1,193 +1,257 @@
 # Catálogo Audiovisual — API
 
-API de catálogo audiovisual feita com Node.js, Express, Prisma e SQLite. Permite cadastrar usuários, fazer login e gerenciar obras. As avaliações já têm modelo no banco, mas ainda não possuem rotas próprias.
+Backend em Node.js 24, Express 5, Prisma 7, SQLite, Zod, bcrypt e JWT. Mantém o fluxo simples usado em aula:
 
-## Funcionalidades atuais
-
-- Cadastro e login de usuários com senha protegida por bcrypt e token JWT válido por 1 hora.
-- Rotas para consultar o usuário autenticado e verificar acesso de administrador.
-- CRUD de obras: criar, listar, buscar por ID, atualizar e remover.
-- Leitura pública de obras. Criação, atualização e exclusão exigem token de usuário `ADMIN`.
-- Validação dos dados de cadastro, login e obras com Zod.
-- Tratamento centralizado dos erros encaminhados pelos controllers, com resposta JSON.
-- Banco SQLite acessado pelo Prisma e CORS habilitado no Express.
-
-## Requisitos e instalação
-
-Tenha Node.js e npm instalados. Execute os comandos na raiz do projeto:
-
-```bash
-npm install
+```text
+routes → middlewares → controllers → services → Prisma → SQLite
 ```
 
-Copie `.env.example` para `.env`. No PowerShell:
+## Instalação
+
+Execute na pasta que contém o package.json:
+
+```bash
+npm ci
+```
+
+Copie `.env.example` para `.env`:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-No macOS ou Linux:
+No Linux/macOS, use `cp .env.example .env`. No PowerShell, caso a política de execução bloqueie npm/npx, use `npm.cmd`/`npx.cmd`.
+
+Preencha as variáveis antes de iniciar. Para gerar sua própria chave JWT, execute e copie o resultado para JWT_SECRET (não publique essa chave):
 
 ```bash
-cp .env.example .env
+node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))"
 ```
 
-Preencha `JWT_SECRET` no `.env` com uma chave própria. A configuração local fica, por exemplo:
-
-```env
-DATABASE_URL="file:./dev.db"
-JWT_SECRET="substitua-por-uma-chave-longa-e-aleatoria"
-PORT=3001
-```
-
-| Variável | Uso |
+| Variável | Configuração |
 | --- | --- |
-| `DATABASE_URL` | Caminho do banco SQLite usado pelo Prisma e pela API. |
-| `JWT_SECRET` | Chave usada para assinar e verificar os tokens. |
-| `PORT` | Porta HTTP da API; se não for definida, o código usa `3001`. |
+| `DATABASE_URL` | Local: `file:./dev.db`. Produção: caminho absoluto dentro de volume persistente. |
+| `JWT_SECRET` | Obrigatória, pelo menos 32 caracteres aleatórios. Sem valor padrão no código. |
+| `PORT` | Inteiro de 1 a 65535; padrão 3001. |
+| `NODE_ENV` | `development` local; `production` na hospedagem. |
+| `CORS_ORIGIN` | Origem exata do frontend, sem caminho ou barra final. Local: `http://localhost:3000`. Mais de uma: separar por vírgulas. Obrigatória em produção. |
+| `SEED_ADMIN_NOME` | Nome do administrador inicial; obrigatório para o seed. |
+| `SEED_ADMIN_EMAIL` | Email próprio do administrador inicial; obrigatório para o seed. |
+| `SEED_ADMIN_SENHA` | Senha própria do administrador inicial, pelo menos 6 caracteres e no máximo 72 bytes UTF-8. Use uma senha forte; obrigatória para o seed. |
 
-O `.env` e os arquivos `.db` são ignorados pelo Git. Não envie a chave JWT nem o banco local ao repositório.
+Não envie `.env`, senhas, tokens ou bancos ao Git. O exemplo de ambiente tem segredos vazios. A API interrompe a inicialização se faltar a configuração obrigatória.
 
-Com a URL de exemplo acima, crie o arquivo do SQLite, aplique a migração existente e gere o cliente do Prisma:
-
-```bash
-node -e "require('node:fs').writeFileSync('dev.db', '', { flag: 'a' })"
-npx prisma migrate deploy
-npx prisma generate
-```
-
-O primeiro comando cria `dev.db` apenas se ele ainda não existir. Se alterar `DATABASE_URL`, ajuste também o caminho desse arquivo. Para desenvolvimento, inicie a API com:
+Prepare o cliente e o banco:
 
 ```bash
+npm run build
+npm run db:deploy
+npm run db:seed
 npm run dev
 ```
 
-No PowerShell, se a política de execução bloquear `npm` ou `npx`, use `npm.cmd` e `npx.cmd`. Com o servidor ativo, `GET http://localhost:3001/health` deve responder `200` com `{"status":"ok"}`. Use `Ctrl+C` para parar.
+`db:deploy` cria diretórios e o arquivo SQLite se faltarem, sem truncar um banco existente, e aplica as migrações versionadas. O seed cria um ADMIN e três obras de demonstração: Central do Brasil, O Auto da Compadecida e Cidade de Deus.
 
-> O script `npm start` ainda aponta para `src/server,js` no `package.json` e falha. Até ele ser corrigido, use `npm run dev` ou `node src/server.js`.
+O seed pode rodar novamente: não duplica as obras com mesmo título/ano e não redefine a senha nem os dados de um ADMIN existente. Se o email informado já pertencer a um USER, ele falha e pede outro email; não concede privilégios a essa conta. Mudanças futuras na senha do seed não alteram uma conta já criada.
 
-## Modelos e organização
+`npm start` inicia somente o servidor; `npm run start:deploy` aplica migrações, roda seed e inicia. A API escuta em `0.0.0.0` na porta configurada. Confira `GET http://localhost:3001/health`, que retorna `{"status":"ok"}`. Esse endpoint verifica o processo HTTP, não a conexão com o banco.
 
-| Modelo | Campos principais | Relação |
-| --- | --- | --- |
-| `Usuario` | `id`, `nome`, `email`, `senha`, `papel` (`USER` ou `ADMIN`) | Pode ter avaliações. |
-| `Obra` | `id`, `titulo`, `descricao`, `ano` | Pode ter avaliações. |
-| `Avaliacao` | `id`, `nota`, `comentario`, `data`, `usuarioId`, `obraId` | Pertence a um usuário e a uma obra. |
+## Organização
 
-| Local | Responsabilidade |
+| Caminho | Responsabilidade |
 | --- | --- |
-| `src/server.js` | Lê a porta e inicia o servidor. |
-| `src/app.js` | Configura JSON, CORS, saúde da API, rotas e o middleware final de erros. |
-| `src/routes/` | Define os caminhos, métodos e controles de acesso. |
-| `src/schemas/` | Valida os dados recebidos com Zod. |
-| `src/middlewares/` | Valida o corpo, verifica JWT, restringe rotas de administrador e trata erros. |
-| `src/controllers/` | Lê a requisição e monta a resposta HTTP. |
-| `src/services/` | Aplica regras de negócio e consulta o Prisma. |
-| `src/lib/prisma.js` | Cria o cliente Prisma com o adaptador SQLite. |
-| `prisma/schema.prisma` | Define modelos e relações. |
-| `prisma/migrations/` | Contém a migração do banco. |
+| `src/routes/` | Métodos, caminhos e ordem dos middlewares. |
+| `src/middlewares/autenticar.js` | Verifica o Bearer JWT e consulta os dados atuais do usuário. |
+| `src/middlewares/isAdmin.js` | Libera escrita de obras para ADMIN. |
+| `src/middlewares/validar.js` | Valida o corpo com Zod e encaminha falhas ao tratamento central. |
+| `src/middlewares/errorHandler.js` | Padroniza erros e esconde mensagens de falhas inesperadas. |
+| `src/controllers/` | Lê parâmetros e corpo, chama o service e monta a resposta. |
+| `src/services/` | Regras de negócio, propriedade das avaliações e consultas Prisma. |
+| `src/schemas/` | Validações de cadastro, login, obras e avaliações. |
+| `src/config/env.js` | Lê e verifica configuração da API. |
+| `src/lib/prisma.js` | Cliente Prisma e adaptador SQLite. |
+| `prisma/` | Modelos, migração existente e seed inicial. |
+| `scripts/preparar-banco.js` | Cria arquivo SQLite antes da migração, preservando dados. |
+| `tests/api.test.js` | Testes HTTP com banco temporário e credenciais aleatórias. |
 
-O fluxo principal é **rota → middleware de validação/autenticação → controller → service → Prisma → SQLite**.
-Erros lançados pelos controllers e services são encaminhados ao middleware `src/middlewares/errorHandler.js`.
+Os comentários `// #anotações: ...` explicam as etapas principais no código para ajudar na apresentação. Não foi adicionada uma arquitetura nova: controllers e services seguem funções simples, com `try/catch` e `next(erro)`.
+
+Os modelos existentes foram preservados; nenhuma migração nova é necessária. Ao excluir uma obra, suas avaliações são removidas junto em uma transação.
 
 ## Endpoints
 
-Use `http://localhost:3001` como URL base. Se mudar `PORT`, ajuste a URL. Envie corpos JSON com `Content-Type: application/json`.
+URL base local: `http://localhost:3001`. Envie JSON com `Content-Type: application/json`.
 
-| Método | Caminho | Acesso | Resposta de sucesso |
+| Método | Caminho | Acesso | Sucesso |
 | --- | --- | --- | --- |
-| `GET` | `/health` | Público | `200` — estado da API. |
-| `POST` | `/auth/register` | Público | `201` — usuário criado, sem a senha. |
-| `POST` | `/auth/login` | Público | `200` — token JWT. |
-| `GET` | `/auth/me` | JWT | `200` — `id` e `papel` em `usuario`. |
-| `GET` | `/auth/admin` | JWT de `ADMIN` | `200` — confirmação de acesso. |
-| `GET` | `/obras` | Público | `200` — lista de obras. |
-| `GET` | `/obras/:id` | Público | `200` — obra e suas avaliações. |
-| `POST` | `/obras` | JWT de `ADMIN` | `201` — obra criada. |
-| `PUT` | `/obras/:id` | JWT de `ADMIN` | `200` — obra atualizada. |
-| `DELETE` | `/obras/:id` | JWT de `ADMIN` | `204` — sem corpo. |
+| GET | `/health` | Público | 200 |
+| POST | `/auth/register` | Público | 201, usuário sem senha |
+| POST | `/auth/login` | Público | 200, token |
+| GET | `/auth/me` | Autenticado | 200, objeto usuario |
+| GET | `/auth/admin` | ADMIN | 200 |
+| GET | `/obras` | Público | 200, lista |
+| GET | `/obras/:id` | Público | 200, obra e avaliações |
+| POST | `/obras` | ADMIN | 201 |
+| PUT | `/obras/:id` | ADMIN | 200 |
+| DELETE | `/obras/:id` | ADMIN | 204, sem corpo |
+| GET | `/obras/:obraId/avaliacoes` | Público | 200, lista com id/nome dos autores |
+| POST | `/obras/:obraId/avaliacoes` | Autenticado | 201 |
+| PUT | `/avaliacoes/:id` | Dono da avaliação | 200 |
+| DELETE | `/avaliacoes/:id` | Dono da avaliação | 204, sem corpo |
 
-### Autenticação
+IDs devem ser inteiros positivos de até 2147483647. Obra/avaliação inexistente retorna 404; IDs inválidos retornam 400.
 
-Cadastre um usuário com `POST /auth/register`:
+### Cadastro e login
+
+`POST /auth/register`:
 
 ```json
 {
   "nome": "Ana",
   "email": "ana@example.com",
-  "senha": "123456"
+  "senha": "escolha-uma-senha-propria"
 }
 ```
 
-`nome` é obrigatório, `email` deve ser válido e `senha` precisa ter pelo menos 6 caracteres. O papel inicial é `USER`. Um e-mail já cadastrado retorna `409`.
+Nome não pode ficar vazio após remover espaços. Email tem espaços das extremidades removidos e mantém a distinção de maiúsculas/minúsculas do projeto original; senha tem mínimo de 6 caracteres e limite de 72 bytes por causa do bcrypt. Cadastro público sempre cria USER; enviar papel ADMIN não concede privilégios. Senhas são armazenadas como hash e não aparecem nas respostas.
 
-Faça login com `POST /auth/login`:
+`POST /auth/login`:
 
 ```json
 {
   "email": "ana@example.com",
-  "senha": "123456"
+  "senha": "escolha-uma-senha-propria"
 }
 ```
 
-A resposta contém `{"token":"..."}`. Nas rotas protegidas, envie o valor recebido no cabeçalho:
+Resposta: `{"token":"..."}`. Nas rotas protegidas, use:
 
 ```text
 Authorization: Bearer SEU_TOKEN
 ```
 
-`GET /auth/me` retorna um objeto `usuario` com o ID do cadastro e o papel `USER`. O token expira após 1 hora; faça login novamente quando isso acontecer. Sem token ou com token inválido, a API responde `401`. `GET /auth/admin` responde `403` para um usuário `USER`.
+JWTs novos são assinados com HS256 e expiram em **7 dias**. Tokens antigos mantêm sua expiração original; faça login novamente para obter o prazo novo. `autenticar` verifica assinatura, validade e ID e consulta o usuário no banco. Contas removidas deixam de acessar rotas protegidas; mudanças de papel valem sem esperar o token expirar.
+
+`GET /auth/me`:
+
+```json
+{
+  "usuario": {
+    "id": 1,
+    "nome": "Ana",
+    "email": "ana@example.com",
+    "papel": "USER"
+  }
+}
+```
+
+A API recebe Bearer no cabeçalho. O frontend pode guardar o token em cookie e encaminhá-lo nesse formato em chamadas ao backend. Cookies e redirecionamentos do Next.js pertencem à integração do frontend; a API não cria cookie nem depende dele. Logout no frontend apaga a sessão local; não há lista de revogação de JWT.
 
 ### Obras
 
-Crie uma obra com `POST /obras` e token de `ADMIN`:
+Com token ADMIN, envie em `POST /obras`:
 
 ```json
 {
   "titulo": "Filme de exemplo",
-  "descricao": "Uma descrição opcional",
+  "descricao": "Descrição opcional",
   "ano": 2024
 }
 ```
 
-`titulo` deve ser uma string não vazia. `descricao` é opcional e deve ser uma string. `ano` é opcional e deve ser um número inteiro a partir de 1888. Um corpo inválido recebe `400`.
+Título é obrigatório e não pode conter apenas espaços. Descrição é opcional. Ano é opcional, inteiro, a partir de 1888 e dentro do limite inteiro do banco.
 
-Use o `id` retornado para consultar `GET /obras/:id`, atualizar com `PUT /obras/:id` ou excluir com `DELETE /obras/:id`. A atualização aceita somente os campos que deseja alterar, por exemplo:
+`PUT /obras/:id` aceita atualização parcial, por exemplo `{"titulo":"Novo título"}`. Corpo vazio recebe 400. Leituras são públicas; todos os métodos de escrita exigem autenticação e ADMIN.
 
-```json
-{
-  "titulo": "Filme de exemplo — edição",
-  "ano": 2025
-}
-```
+### Avaliações
 
-`GET /obras` lista as obras em ordem crescente de ID. `GET /obras/:id` também devolve o campo `avaliacoes`, que será uma lista vazia se a obra não tiver avaliações. IDs que não são números inteiros retornam `400`; uma obra inexistente retorna `404`. Ao excluir uma obra, o serviço remove suas avaliações associadas antes de removê-la.
-
-## Respostas de erro
-
-O middleware central responde em JSON aos erros encaminhados a ele. Por exemplo, um login com credenciais incorretas retorna `401`:
+Com token de qualquer usuário cadastrado (USER ou ADMIN), envie em `POST /obras/:obraId/avaliacoes`:
 
 ```json
 {
-  "erro": "Email ou senha inválidos"
+  "nota": 5,
+  "comentario": "Gostei muito!"
 }
 ```
 
-Dados inválidos ou JSON malformado retornam `400`; token ausente ou inválido retorna `401`; acesso de `USER` a uma rota de administrador retorna `403`; obra não encontrada retorna `404`; e-mail já cadastrado retorna `409`. Erros inesperados recebem status `500`. Mensagens e detalhes podem variar conforme a origem do erro.
+A nota deve ser um **número inteiro entre 1 e 5**; strings como `"5"` são rejeitadas. Comentário é opcional e pode ser `null`. A obra vem da URL e o autor vem do token validado. Não envie `usuarioId`, `obraId` ou outros campos no corpo: o schema rejeita campos desconhecidos.
 
-## Roteiro de teste no Insomnia
+A listagem pública por obra inclui as avaliações e somente id/nome do autor; nunca senha ou email do autor. Obra sem avaliações retorna `[]`; obra inexistente retorna 404. O modelo atual permite mais de uma avaliação do mesmo usuário por obra.
 
-1. Inicie a API e faça `GET /health`; confira `200`.
-2. Faça `POST /auth/register` com o JSON acima; confira `201`. Use outro e-mail se já cadastrou `ana@example.com`.
-3. Faça `POST /auth/login`, copie o campo `token` e use `Authorization: Bearer SEU_TOKEN` em `GET /auth/me`; confira `200`.
-4. Com esse token de `USER`, faça `GET /auth/admin` e `POST /obras`; ambos devem responder `403`.
-5. Para testar as operações de escrita, altere o `papel` desse usuário para `ADMIN` **no banco local**. Uma opção é abrir o Prisma Studio com `npx prisma studio`, editar o registro em `Usuario` e salvar. Não existe rota na API para conceder esse papel.
-6. Faça login novamente para receber um token com o papel atualizado. Confira `GET /auth/admin` (`200`).
-7. Com o token de `ADMIN`, faça `POST /obras` (`201`), `GET /obras` (`200`), `GET /obras/:id` (`200`), `PUT /obras/:id` (`200`) e `DELETE /obras/:id` (`204`). Depois da exclusão, `GET /obras/:id` deve responder `404`.
+`PUT /avaliacoes/:id` aceita atualização parcial, como `{"nota":4}` ou `{"comentario":null}`. Exige ao menos um campo válido. Somente o dono pode editar ou excluir, inclusive quando o solicitante é ADMIN: ser administrador não libera alterações em avaliações alheias. O ADMIN pode remover uma obra inteira, o que também remove suas avaliações.
 
-No Insomnia, escolha **Body → JSON** para `POST` e `PUT`, e adicione o token em **Headers** ou na aba de autenticação Bearer. Use o ID real devolvido na criação em vez do texto `:id`.
+## Erros
 
-## Limites atuais
+Formato comum:
 
-- `Avaliacao` existe no schema e pode aparecer em `GET /obras/:id`, mas ainda não há endpoints para criar, listar, atualizar ou remover avaliações.
-- O script `npm start` precisa ter o caminho de `src/server.js` corrigido no `package.json`.
+```json
+{
+  "erro": "Mensagem do erro"
+}
+```
+
+Erros de validação também podem incluir `detalhes`, com caminho e mensagem do campo inválido.
+
+| Status | Situação |
+| --- | --- |
+| 400 | Dados inválidos, nota fora de 1–5, ID inválido, JSON malformado, atualização vazia. |
+| 401 | Token ausente, malformado, inválido, expirado; usuário removido; login incorreto. |
+| 403 | USER tentando escrita de obra, alteração de avaliação alheia ou origem CORS bloqueada. |
+| 404 | Rota, obra ou avaliação não encontrada. |
+| 409 | Email duplicado, conflito de unicidade ou vínculo no banco. |
+| 413 | Corpo excede o limite JSON do Express. |
+| 500 | Falha inesperada; retorna somente `{"erro":"Erro interno do servidor"}`. |
+
+Conflitos Prisma conhecidos (P2002/P2003/P2025) recebem status adequado sem expor a mensagem do banco.
+
+## Testes
+
+Com as dependências instaladas e o cliente gerado:
+
+```bash
+npm run build
+npm test
+```
+
+A suíte cria um banco em diretório temporário exclusivo, usa a migração real, roda o seed, inicia HTTP em porta livre e apaga o banco ao terminar. Não usa o banco nem as credenciais do seu `.env`.
+
+Cobre cadastro → login → /auth/me → CRUD de obras como ADMIN → CRUD de avaliações como USER, além de outro usuário/ADMIN tentando alterar avaliações alheias, notas inválidas, token expirado, mudança de papel, erros, CORS e repetição do seed.
+
+Para demonstrar no Insomnia/Postman:
+
+1. Confira `GET /health` e as obras sem token.
+2. Cadastre um USER; repita o email para ver 409.
+3. Faça login e use o token em `GET /auth/me`; confira nome e papel.
+4. Tente criar uma obra com USER: deve receber 403; sem token, 401.
+5. Entre com o ADMIN definido no seed e crie/edite uma obra.
+6. Como USER, crie avaliação nessa obra e liste sem token.
+7. Edite/exclua a avaliação com o mesmo USER.
+8. Crie outro USER e tente alterar avaliação do primeiro: 403. Repita com ADMIN: 403.
+9. Tente nota 0, 6, 2.5 ou string: 400. Use um ID válido inexistente: 404.
+10. Exclua a obra com ADMIN; confira 204 e depois 404 na consulta.
+
+## Deploy da API
+
+A configuração está pronta para uma hospedagem com **processo Node.js 24 e disco persistente para SQLite**. Não foi escolhido provedor, criado banco remoto ou realizado deploy. Nenhuma credencial de produção está incluída.
+
+Configure a pasta raiz do serviço como a pasta deste package.json. Na hospedagem:
+
+1. Defina NODE_ENV=production e as demais variáveis no painel de segredos.
+2. Aponte DATABASE_URL para o arquivo em um volume persistente gravável, por exemplo `file:/data/catalogo.db` em Linux. Use sempre o mesmo volume a cada reinício/deploy.
+3. Configure CORS_ORIGIN com a origem real do frontend, como `https://seu-front.example`, sem barra final. Não use `*`.
+4. Informe os dados próprios do ADMIN inicial nas variáveis SEED_ADMIN_*.
+5. Comando de instalação/build: `npm ci --include=dev && npm run build`.
+6. Comando de início: `npm run start:deploy`.
+7. Configure a verificação HTTP em `/health` e use HTTPS no domínio público.
+
+O Prisma CLI está em devDependencies; ele precisa estar disponível no build **e no início**, pois start:deploy executa migração e seed. Não remova as devDependencies nesse processo. Build gera o cliente; start:deploy cria o arquivo se necessário, aplica migrações, executa o seed e sobe o servidor. Qualquer falha nessas etapas interrompe a subida.
+
+Mantenha uma única instância da API usando esse arquivo SQLite. Não use disco efêmero/serverless para esse banco: os dados podem desaparecer entre execuções. Se o provedor não oferecer disco persistente, será necessário escolher outro banco e adaptar provider, adapter e migrações antes do deploy. Faça backups do volume.
+
+CORS controla origens de navegadores; não substitui JWT nem autorização. Clientes sem Origin, como Insomnia, são aceitos e continuam sujeitos às permissões das rotas.
+
+Depois que uma plataforma e repositório estiverem configurados, conecte o serviço à branch main e habilite deploy automático conforme os recursos dela. O frontend deve receber a URL pública da API em sua variável de ambiente. A integração automática e a URL pública dependem dessa configuração externa.
+
+Para estudar o backend: a route escolhe o percurso; os middlewares autenticam/autorizam/validam; o controller organiza entrada e resposta; o service verifica regras, como quem é dono da avaliação; o Prisma executa as consultas.
+
+Referências oficiais usadas para a configuração: [SQLite no Prisma 7](https://www.prisma.io/docs/orm/v7/core-concepts/supported-databases/sqlite) e [seed no Prisma 7](https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/seeding).

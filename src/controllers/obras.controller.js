@@ -3,7 +3,7 @@ import * as obrasService from "../services/obras.service.js";
 function lerId(req) {
   const id = Number(req.params.id);
 
-  if (!Number.isInteger(id)) {
+  if (!/^\d+$/.test(req.params.id) || !Number.isSafeInteger(id) || id < 1 || id > 2147483647) {
     const erro = new Error("ID inválido");
     erro.status = 400;
     throw erro;
