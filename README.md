@@ -255,3 +255,7 @@ Depois que uma plataforma e repositório estiverem configurados, conecte o servi
 Para estudar o backend: a route escolhe o percurso; os middlewares autenticam/autorizam/validam; o controller organiza entrada e resposta; o service verifica regras, como quem é dono da avaliação; o Prisma executa as consultas.
 
 Referências oficiais usadas para a configuração: [SQLite no Prisma 7](https://www.prisma.io/docs/orm/v7/core-concepts/supported-databases/sqlite) e [seed no Prisma 7](https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/seeding).
+
+## Publicação do código
+
+A versão recuperada da parte 2 do backend foi enviada ao GitHub.
