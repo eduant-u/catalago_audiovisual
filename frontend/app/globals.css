@@ -1,0 +1,19 @@
+@import "tailwindcss";
+
+body {
+  background: #f7f4ee;
+  color: #15171c;
+}
+
+.titulo {
+  font-family: var(--font-titulo), Georgia, serif;
+}
+
+@keyframes flutuar {
+  0%, 100% { transform: translateY(0) rotate(var(--rot)); }
+  50% { transform: translateY(-14px) rotate(var(--rot)); }
+}
+
+.flutuando {
+  animation: flutuar 7s ease-in-out infinite;
+}
